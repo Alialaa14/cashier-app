@@ -101,7 +101,7 @@ model Setting {
 model Expense {
   id          Int      @id @default(autoincrement())
   title       String
-  amount      Decimal
+  amount      String
   note        String?
   spentAt     DateTime
   createdById Int
