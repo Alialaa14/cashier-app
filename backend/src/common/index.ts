@@ -1,4 +1,5 @@
 export { configureApp } from './configure-app.js';
+export { resolveCorsOrigins } from './cors.js';
 export { AllExceptionsFilter } from './filters/http-exception.filter.js';
 export {
   normalizeEgp,
