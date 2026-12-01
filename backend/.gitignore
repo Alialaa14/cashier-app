@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# SQLite database & backups
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+
+# Logs & coverage
+logs/
+*.log
+coverage/
+.vitest/

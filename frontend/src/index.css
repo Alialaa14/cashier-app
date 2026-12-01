@@ -1,0 +1,133 @@
+@import "tailwindcss";
+@import "@fontsource/cairo/400.css";
+@import "@fontsource/cairo/500.css";
+@import "@fontsource/cairo/600.css";
+@import "@fontsource/cairo/700.css";
+
+:root {
+  --ink: #0c111d;
+  --ink-soft: #1a2233;
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --line: #e6e8ec;
+  --text: #101828;
+  --muted: #667085;
+  --accent: #155eef;
+  --accent-soft: #eff4ff;
+  --sales: #067647;
+  --danger: #d92d20;
+  --warning: #b54708;
+  --card-shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 4px 14px rgba(16, 24, 40, 0.03);
+  --radius-card: 16px;
+  --radius-control: 12px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Hide focus outlines globally per UI preference; inputs highlight via border color */
+*:focus,
+*:focus-visible {
+  outline: none !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent) !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.nc-card {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--card-shadow);
+}
+
+.nc-control {
+  min-height: 44px;
+  border-radius: var(--radius-control);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.nc-control:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+@page {
+  margin: 0;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    width: auto !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    display: block !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-shell,
+  .print-main,
+  .print-grid {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+    width: auto !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #receipt,
+  #receipt * {
+    visibility: visible !important;
+    color: #000000 !important;
+  }
+
+  #receipt {
+    position: static !important;
+    margin: 0 auto !important;
+    padding: 3mm 2.5mm !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    page-break-inside: avoid;
+  }
+}
