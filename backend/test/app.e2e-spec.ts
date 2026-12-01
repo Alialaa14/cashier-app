@@ -475,4 +475,114 @@ describe('App, Auth, Users, Products & Expenses (e2e)', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
   });
+
+  it('supports updating cart products and updating receipts with updatedBy and updatedAt tracking', async () => {
+    const emp = await request(app.getHttpServer())
+      .post('/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        username: 'editor-emp',
+        password: 'password123',
+        fullName: 'Editor Employee',
+        role: 'EMPLOYEE',
+      })
+      .expect(201);
+
+    const empLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ username: 'editor-emp', password: 'password123' })
+      .expect(200);
+    const empToken = empLogin.body.accessToken as string;
+
+    const p1 = await request(app.getHttpServer())
+      .post('/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'تنظيف بشرة', description: '', price: '120' })
+      .expect(201);
+    const p2 = await request(app.getHttpServer())
+      .post('/products')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'حمام كريم', description: '', price: '60' })
+      .expect(201);
+
+    // Update cart products directly via PATCH /receipts/cart
+    const cartWithItems = await request(app.getHttpServer())
+      .patch('/receipts/cart')
+      .set('Authorization', `Bearer ${empToken}`)
+      .send({
+        items: [{ productId: p1.body.id, qty: 1 }],
+        paymentMethod: 'cash',
+        amountReceived: '150',
+        customerName: 'عميل أولي',
+      })
+      .expect(200);
+    expect(cartWithItems.body.items).toHaveLength(1);
+    expect(cartWithItems.body.total).toBe('120.00');
+
+    const created = await request(app.getHttpServer())
+      .post('/receipts/cart/checkout')
+      .set('Authorization', `Bearer ${empToken}`)
+      .expect(201);
+    expect(created.body.updatedAt).toBeNull();
+    expect(created.body.updatedBy).toBeNull();
+
+    // Admin updates receipt products, discount, payment method, and customer
+    const updatedByAdmin = await request(app.getHttpServer())
+      .patch(`/receipts/${created.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        items: [
+          { productId: p1.body.id, qty: 1 },
+          { productId: p2.body.id, qty: 1 },
+        ],
+        discount: '20',
+        paymentMethod: 'cash',
+        amountReceived: '200',
+        customerName: 'عميل محدث',
+      })
+      .expect(200);
+
+    expect(updatedByAdmin.body.subtotal).toBe('180.00');
+    expect(updatedByAdmin.body.discount).toBe('20.00');
+    expect(updatedByAdmin.body.total).toBe('160.00');
+    expect(updatedByAdmin.body.changeGiven).toBe('40.00');
+    expect(updatedByAdmin.body.customerName).toBe('عميل محدث');
+    expect(updatedByAdmin.body.items.map((i: { productId: number }) => i.productId)).toEqual([
+      p1.body.id,
+      p2.body.id,
+    ]);
+    expect(updatedByAdmin.body.updatedBy).toMatchObject({
+      username: 'admin',
+      fullName: 'Shop Admin',
+    });
+    expect(updatedByAdmin.body.updatedAt).toBeTruthy();
+
+    // Employee can also update receipt and becomes updatedBy
+    const updatedByEmp = await request(app.getHttpServer())
+      .patch(`/receipts/${created.body.id}`)
+      .set('Authorization', `Bearer ${empToken}`)
+      .send({
+        items: [{ productId: p2.body.id, qty: 1 }],
+        discount: '0',
+        paymentMethod: 'card',
+      })
+      .expect(200);
+
+    expect(updatedByEmp.body.total).toBe('60.00');
+    expect(updatedByEmp.body.paymentMethod).toBe('card');
+    expect(updatedByEmp.body.updatedById).toBe(emp.body.id);
+    expect(updatedByEmp.body.updatedBy).toMatchObject({
+      id: emp.body.id,
+      username: 'editor-emp',
+      fullName: 'Editor Employee',
+    });
+    expect(updatedByEmp.body.updatedAt).toBeTruthy();
+
+    const fetched = await request(app.getHttpServer())
+      .get(`/receipts/${created.body.id}`)
+      .set('Authorization', `Bearer ${empToken}`)
+      .expect(200);
+    expect(fetched.body.updatedBy.username).toBe('editor-emp');
+    expect(fetched.body.items).toHaveLength(1);
+  });
 });

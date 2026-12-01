@@ -126,6 +126,34 @@ export class CartService {
   ): Promise<CartResponse> {
     const draft = this.getOrCreateDraft(cashierId);
 
+    let nextProductIds = draft.productIds;
+    let preloadedItems: CartItemResponse[] | undefined;
+    if (dto.items !== undefined) {
+      const seenProductIds = new Set<number>();
+      for (const item of dto.items) {
+        if ((item.qty ?? 1) !== 1) {
+          throw new BadRequestException('الكمية يجب أن تكون 1 لكل خدمة');
+        }
+        if (seenProductIds.has(item.productId)) {
+          throw new BadRequestException(
+            'لا يمكن تكرار نفس الخدمة في نفس الفاتورة',
+          );
+        }
+        seenProductIds.add(item.productId);
+      }
+
+      const candidateIds = dto.items.map((item) => item.productId);
+      if (candidateIds.length > 0) {
+        preloadedItems = await this.loadCartItemsByIds(candidateIds);
+        if (preloadedItems.length !== candidateIds.length) {
+          throw new BadRequestException('إحدى الخدمات المختارة لم تعد متاحة');
+        }
+      } else {
+        preloadedItems = [];
+      }
+      nextProductIds = candidateIds;
+    }
+
     const nextDiscount =
       dto.discount !== undefined ? normalizeEgp(dto.discount) : draft.discount;
     const nextPaymentMethod = dto.paymentMethod ?? draft.paymentMethod;
@@ -141,15 +169,15 @@ export class CartService {
           ? null
           : normalizeEgp(dto.amountReceived);
     }
-    if (nextPaymentMethod === 'card') {
+    if (nextPaymentMethod === 'card' || nextProductIds.length === 0) {
       nextAmountReceived = null;
     }
 
-    if (draft.productIds.length > 0 && dto.discount !== undefined) {
-      const items = await this.loadCartItems(draft);
+    if (nextProductIds.length > 0 && dto.discount !== undefined) {
+      preloadedItems ??= await this.loadCartItemsByIds(nextProductIds);
       try {
         calculateTotals(
-          items.map((item) => ({ unitPrice: item.unitPrice, qty: 1 })),
+          preloadedItems.map((item) => ({ unitPrice: item.unitPrice, qty: 1 })),
           nextDiscount,
         );
       } catch (error) {
@@ -159,12 +187,13 @@ export class CartService {
       }
     }
 
-    draft.discount = nextDiscount;
+    draft.productIds = nextProductIds;
+    draft.discount = nextProductIds.length === 0 ? '0.00' : nextDiscount;
     draft.paymentMethod = nextPaymentMethod;
     draft.amountReceived = nextAmountReceived;
     draft.customerName = nextCustomerName;
 
-    return this.buildCartResponse(draft);
+    return this.buildCartResponse(draft, preloadedItems);
   }
 
   async checkout(
@@ -204,21 +233,27 @@ export class CartService {
   }
 
   private async loadCartItems(draft: CartDraft): Promise<CartItemResponse[]> {
-    if (draft.productIds.length === 0) {
+    const items = await this.loadCartItemsByIds(draft.productIds);
+    draft.productIds = items.map((item) => item.productId);
+    return items;
+  }
+
+  private async loadCartItemsByIds(
+    productIds: number[],
+  ): Promise<CartItemResponse[]> {
+    if (productIds.length === 0) {
       return [];
     }
 
     const products = await this.prisma.product.findMany({
-      where: { id: { in: draft.productIds }, deletedAt: null },
+      where: { id: { in: productIds }, deletedAt: null },
     });
     const byId = new Map(products.map((product) => [product.id, product]));
 
-    const validIds: number[] = [];
     const items: CartItemResponse[] = [];
-    for (const productId of draft.productIds) {
+    for (const productId of productIds) {
       const product = byId.get(productId);
       if (!product) continue;
-      validIds.push(productId);
       const unitPrice = decimalToEgp(product.price);
       items.push({
         productId: product.id,
@@ -228,12 +263,14 @@ export class CartService {
         lineTotal: lineTotal(unitPrice, 1),
       });
     }
-    draft.productIds = validIds;
     return items;
   }
 
-  private async buildCartResponse(draft: CartDraft): Promise<CartResponse> {
-    const items = await this.loadCartItems(draft);
+  private async buildCartResponse(
+    draft: CartDraft,
+    preloadedItems?: CartItemResponse[],
+  ): Promise<CartResponse> {
+    const items = preloadedItems ?? (await this.loadCartItems(draft));
 
     if (items.length === 0) {
       return {

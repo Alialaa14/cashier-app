@@ -83,6 +83,27 @@ export function ReceiptsPage() {
       ),
     },
     {
+      key: 'updatedAt',
+      header: 'آخر تعديل',
+      render: (row) =>
+        row.updatedAt ? (
+          <div>
+            <span className="tabular-nums block text-xs" style={{ color: 'var(--text)' }}>
+              {formatCairo(row.updatedAt)}
+            </span>
+            {row.updatedBy ? (
+              <span dir="auto" className="block text-[11px]" style={{ color: 'var(--muted)' }}>
+                {row.updatedBy.fullName}
+              </span>
+            ) : null}
+          </div>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--muted)' }}>
+            —
+          </span>
+        ),
+    },
+    {
       key: 'total',
       header: 'الإجمالي',
       align: 'end',
@@ -93,14 +114,24 @@ export function ReceiptsPage() {
       header: 'إجراءات',
       align: 'end',
       render: (row) => (
-        <Link
-          to={`/receipts/${row.id}`}
-          onClick={(e) => e.stopPropagation()}
-          className="inline-flex min-h-[36px] items-center rounded-xl border px-3 text-xs font-semibold"
-          style={{ borderColor: 'var(--line)', color: 'var(--accent)' }}
-        >
-          عرض
-        </Link>
+        <div className="flex justify-end gap-2">
+          <Link
+            to={`/receipts/${row.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex min-h-[36px] items-center rounded-xl border px-3 text-xs font-semibold"
+            style={{ borderColor: 'var(--line)', color: 'var(--accent)' }}
+          >
+            عرض
+          </Link>
+          <Link
+            to={`/receipts/${row.id}/edit`}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex min-h-[36px] items-center rounded-xl border px-3 text-xs font-semibold"
+            style={{ borderColor: 'var(--line)', color: 'var(--text)' }}
+          >
+            تعديل
+          </Link>
+        </div>
       ),
     },
   ]

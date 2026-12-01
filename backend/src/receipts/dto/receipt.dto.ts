@@ -62,6 +62,42 @@ export class CreateReceiptDto {
   customerName?: string | null;
 }
 
+export class UpdateReceiptDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateReceiptItemDto)
+  items?: CreateReceiptItemDto[];
+
+  @ValidateIf((_, value) => value !== undefined && value !== '')
+  @IsString()
+  @Transform(trimString)
+  @Matches(EGP_AMOUNT_REGEX, {
+    message: 'Enter an amount in Egyptian pounds with up to 2 decimals',
+  })
+  discount?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(['cash', 'card'], {
+    message: 'Payment method must be cash or card',
+  })
+  paymentMethod?: 'cash' | 'card';
+
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
+  @IsString()
+  @Transform(trimString)
+  @Matches(EGP_AMOUNT_REGEX, {
+    message: 'Enter an amount in Egyptian pounds with up to 2 decimals',
+  })
+  amountReceived?: string | null;
+
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @IsString()
+  @MaxLength(100)
+  @Transform(trimString)
+  customerName?: string | null;
+}
+
 export class ListReceiptsQueryDto {
   @ValidateIf((_, value) => value !== undefined && value !== '')
   @Type(() => Number)
@@ -106,6 +142,12 @@ export class AddCartItemDto {
 }
 
 export class UpdateCartDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateReceiptItemDto)
+  items?: CreateReceiptItemDto[];
+
   @ValidateIf((_, value) => value !== undefined)
   @IsString()
   @Transform(trimString)

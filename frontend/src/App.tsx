@@ -12,6 +12,7 @@ import { ExpensesPage } from './features/expenses/ExpensesPage.tsx'
 import { ProductsPage } from './features/products/ProductsPage.tsx'
 import { ReceiptTemplatePage } from './features/receipt-template/ReceiptTemplatePage.tsx'
 import { CashierPage } from './features/receipts/CashierPage.tsx'
+import { EditReceiptPage } from './features/receipts/EditReceiptPage.tsx'
 import { ReceiptDetailPage } from './features/receipts/ReceiptDetailPage.tsx'
 import { ReceiptsPage } from './features/receipts/ReceiptsPage.tsx'
 import { NotFoundPage } from './features/system/NotFoundPage.tsx'
@@ -35,6 +36,7 @@ export function AppRoutes() {
         <Route path="/receipts/new" element={<CashierPage />} />
         <Route path="/receipts" element={<ReceiptsPage />} />
         <Route path="/receipts/:id" element={<ReceiptDetailPage />} />
+        <Route path="/receipts/:id/edit" element={<EditReceiptPage />} />
         <Route path="/account" element={<AccountPage />} />
 
         <Route

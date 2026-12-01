@@ -44,6 +44,7 @@ export type ReceiptSettings = {
 }
 
 export type ReceiptItem = {
+  productId: number | null
   nameSnapshot: string
   unitPrice: string
   qty: number
@@ -66,6 +67,9 @@ export type Receipt = {
   changeGiven: string
   customerName: string | null
   createdAt: string
+  updatedById: number | null
+  updatedBy: PublicUser | null
+  updatedAt: string | null
   items: ReceiptItem[]
   settings: ReceiptSettings
   prints: ReceiptPrint[]

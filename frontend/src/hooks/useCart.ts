@@ -16,9 +16,11 @@ function createKey(): string {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
-export function useCart() {
-  const [items, setItems] = useState<CartItem[]>([])
-  const [discount, setDiscountState] = useState('0.00')
+export function useCart(initial?: { items?: CartItem[]; discount?: string }) {
+  const [items, setItems] = useState<CartItem[]>(() => initial?.items ?? [])
+  const [discount, setDiscountState] = useState(() =>
+    initial?.discount !== undefined ? sanitizeMoneyInput(initial.discount) : '0.00',
+  )
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => createKey())
 
   const addItem = useCallback((product: Pick<Product, 'id' | 'name' | 'price'>) => {

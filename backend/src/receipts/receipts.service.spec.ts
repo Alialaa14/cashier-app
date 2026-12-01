@@ -286,4 +286,216 @@ describe('ReceiptsService', () => {
     prisma.receipt.findUnique.mockResolvedValueOnce(null);
     await expect(service.print(999, 1)).rejects.toThrow(NotFoundException);
   });
+
+  it('updates receipt products, recalculates totals, and sets updatedBy and updatedAt', async () => {
+    const createdAt = new Date('2026-01-15T12:00:00.000Z');
+    const updatedAt = new Date('2026-01-15T13:30:00.000Z');
+    const updater = {
+      id: 2,
+      username: 'cashier1',
+      fullName: 'Cashier One',
+      role: 'EMPLOYEE' as const,
+      isActive: true,
+    };
+
+    prisma.receipt.findUnique.mockResolvedValueOnce({
+      id: 10,
+      receiptNo: 1001,
+      idempotencyKey: 'key-1',
+      subtotal: new Prisma.Decimal('80.00'),
+      discount: new Prisma.Decimal('0.00'),
+      total: new Prisma.Decimal('80.00'),
+      paymentMethod: 'cash',
+      amountReceived: new Prisma.Decimal('100.00'),
+      changeGiven: new Prisma.Decimal('20.00'),
+      customerName: 'Karim',
+      settingsSnapshot: JSON.stringify(defaultReceiptSettings()),
+      createdById: 1,
+      createdAt,
+      updatedById: null,
+      updatedBy: null,
+      updatedAt: null,
+      voidedAt: null,
+      items: [
+        {
+          id: 1,
+          receiptId: 10,
+          productId: 1,
+          nameSnapshot: 'Haircut',
+          unitPrice: new Prisma.Decimal('80.00'),
+          qty: 1,
+          lineTotal: new Prisma.Decimal('80.00'),
+        },
+      ],
+      prints: [],
+    } as never);
+
+    prisma.product.findMany.mockResolvedValueOnce([
+      {
+        id: 2,
+        name: 'Beard Trim',
+        description: null,
+        price: new Prisma.Decimal('45.00'),
+        deletedAt: null,
+        createdAt,
+        updatedAt: createdAt,
+      },
+    ]);
+
+    prisma.receipt.update.mockResolvedValueOnce({
+      id: 10,
+      receiptNo: 1001,
+      idempotencyKey: 'key-1',
+      subtotal: new Prisma.Decimal('125.00'),
+      discount: new Prisma.Decimal('5.00'),
+      total: new Prisma.Decimal('120.00'),
+      paymentMethod: 'cash',
+      amountReceived: new Prisma.Decimal('150.00'),
+      changeGiven: new Prisma.Decimal('30.00'),
+      customerName: 'Karim Updated',
+      settingsSnapshot: JSON.stringify(defaultReceiptSettings()),
+      createdById: 1,
+      createdAt,
+      updatedById: 2,
+      updatedBy: updater,
+      updatedAt,
+      voidedAt: null,
+      items: [
+        {
+          id: 2,
+          receiptId: 10,
+          productId: 1,
+          nameSnapshot: 'Haircut',
+          unitPrice: new Prisma.Decimal('80.00'),
+          qty: 1,
+          lineTotal: new Prisma.Decimal('80.00'),
+        },
+        {
+          id: 3,
+          receiptId: 10,
+          productId: 2,
+          nameSnapshot: 'Beard Trim',
+          unitPrice: new Prisma.Decimal('45.00'),
+          qty: 1,
+          lineTotal: new Prisma.Decimal('45.00'),
+        },
+      ],
+      prints: [],
+    } as never);
+
+    const updated = await service.update(
+      10,
+      {
+        items: [
+          { productId: 1, qty: 1 },
+          { productId: 2, qty: 1 },
+        ],
+        discount: '5.00',
+        paymentMethod: 'cash',
+        amountReceived: '150.00',
+        customerName: 'Karim Updated',
+      },
+      2,
+    );
+
+    expect(updated.subtotal).toBe('125.00');
+    expect(updated.total).toBe('120.00');
+    expect(updated.changeGiven).toBe('30.00');
+    expect(updated.customerName).toBe('Karim Updated');
+    expect(updated.updatedById).toBe(2);
+    expect(updated.updatedBy).toEqual(updater);
+    expect(updated.updatedAt).toBe(updatedAt.toISOString());
+    expect(updated.items.map((i) => i.productId)).toEqual([1, 2]);
+    expect(prisma.receipt.update.mock.calls[0]?.[0]?.data.updatedById).toBe(2);
+    expect(prisma.receipt.update.mock.calls[0]?.[0]?.data.updatedAt).toBeInstanceOf(
+      Date,
+    );
+  });
+
+  it('rejects invalid receipt updates (missing receipt, empty items, duplicate items, unavailable product, underpayment)', async () => {
+    await expect(service.update(10, { items: [] }, 1)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(
+      service.update(
+        10,
+        {
+          items: [
+            { productId: 1, qty: 1 },
+            { productId: 1, qty: 1 },
+          ],
+        },
+        1,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    prisma.receipt.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      service.update(999, { customerName: 'X' }, 1),
+    ).rejects.toThrow(NotFoundException);
+
+    const now = new Date('2026-01-15T12:00:00.000Z');
+    prisma.receipt.findUnique.mockResolvedValueOnce({
+      id: 10,
+      receiptNo: 1001,
+      idempotencyKey: 'key-1',
+      subtotal: new Prisma.Decimal('80.00'),
+      discount: new Prisma.Decimal('0.00'),
+      total: new Prisma.Decimal('80.00'),
+      paymentMethod: 'cash',
+      amountReceived: new Prisma.Decimal('80.00'),
+      changeGiven: new Prisma.Decimal('0.00'),
+      customerName: null,
+      settingsSnapshot: JSON.stringify(defaultReceiptSettings()),
+      createdById: 1,
+      createdAt: now,
+      updatedById: null,
+      updatedBy: null,
+      updatedAt: null,
+      voidedAt: null,
+      items: [],
+      prints: [],
+    } as never);
+    prisma.product.findMany.mockResolvedValueOnce([]);
+
+    await expect(
+      service.update(10, { items: [{ productId: 99, qty: 1 }] }, 1),
+    ).rejects.toThrow(BadRequestException);
+
+    prisma.receipt.findUnique.mockResolvedValueOnce({
+      id: 10,
+      receiptNo: 1001,
+      idempotencyKey: 'key-1',
+      subtotal: new Prisma.Decimal('80.00'),
+      discount: new Prisma.Decimal('0.00'),
+      total: new Prisma.Decimal('80.00'),
+      paymentMethod: 'cash',
+      amountReceived: new Prisma.Decimal('80.00'),
+      changeGiven: new Prisma.Decimal('0.00'),
+      customerName: null,
+      settingsSnapshot: JSON.stringify(defaultReceiptSettings()),
+      createdById: 1,
+      createdAt: now,
+      updatedById: null,
+      updatedBy: null,
+      updatedAt: null,
+      voidedAt: null,
+      items: [
+        {
+          id: 1,
+          receiptId: 10,
+          productId: 1,
+          nameSnapshot: 'Haircut',
+          unitPrice: new Prisma.Decimal('80.00'),
+          qty: 1,
+          lineTotal: new Prisma.Decimal('80.00'),
+        },
+      ],
+      prints: [],
+    } as never);
+
+    await expect(
+      service.update(10, { amountReceived: '40.00' }, 1),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

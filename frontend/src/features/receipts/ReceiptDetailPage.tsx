@@ -1,17 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { getReceipt, logReceiptPrint } from '../../api/resources.ts'
 import { Receipt } from '../../components/Receipt.tsx'
 import { cachePolicy } from '../../lib/cache.ts'
+import { formatCairo } from '../../lib/dates.ts'
 import { printReceipt } from '../../lib/print.ts'
 
 export function ReceiptDetailPage() {
   const { id } = useParams()
+  const location = useLocation()
   const receiptId = Number(id)
   const queryClient = useQueryClient()
   const [printError, setPrintError] = useState<string | null>(null)
   const [isPrinting, setIsPrinting] = useState(false)
+  const justUpdated = Boolean((location.state as { updated?: boolean } | null)?.updated)
 
   const receiptQuery = useQuery({
     queryKey: ['receipt', receiptId] as const,
@@ -85,20 +88,50 @@ export function ReceiptDetailPage() {
             </h1>
             <p className="text-xs" style={{ color: 'var(--muted)' }}>
               عدد مرات الطباعة: {receipt.prints.length}
+              {receipt.updatedAt ? (
+                <>
+                  {' · '}
+                  آخر تعديل: {formatCairo(receipt.updatedAt)}
+                  {receipt.updatedBy ? ` · بواسطة ${receipt.updatedBy.fullName}` : ''}
+                </>
+              ) : null}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={isPrinting}
-          onClick={() => void handlePrint()}
-          className="nc-control px-5 text-sm font-bold text-white disabled:opacity-50"
-          style={{ backgroundColor: 'var(--ink)' }}
-        >
-          {isPrinting ? 'جاري الطباعة…' : printError ? 'إعادة الطباعة' : hasPrintedBefore ? 'إعادة طباعة' : 'طباعة'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to={`/receipts/${receipt.id}/edit`}
+            className="nc-control inline-flex items-center border px-4 text-sm font-semibold"
+            style={{ borderColor: 'var(--line)', backgroundColor: 'var(--surface)', color: 'var(--accent)' }}
+          >
+            تعديل
+          </Link>
+          <button
+            type="button"
+            disabled={isPrinting}
+            onClick={() => void handlePrint()}
+            className="nc-control px-5 text-sm font-bold text-white disabled:opacity-50"
+            style={{ backgroundColor: 'var(--ink)' }}
+          >
+            {isPrinting ? 'جاري الطباعة…' : printError ? 'إعادة الطباعة' : hasPrintedBefore ? 'إعادة طباعة' : 'طباعة'}
+          </button>
+        </div>
       </div>
+
+      {justUpdated ? (
+        <div
+          role="status"
+          className="no-print mx-auto max-w-md rounded-xl border px-4 py-3 text-sm font-semibold"
+          style={{
+            borderColor: 'var(--sales)',
+            backgroundColor: '#ecfdf3',
+            color: 'var(--sales)',
+          }}
+        >
+          تم تحديث الفاتورة #{receipt.receiptNo} بنجاح
+        </div>
+      ) : null}
 
       {printError ? (
         <div

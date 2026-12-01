@@ -262,7 +262,11 @@ export const store = {
       changeGiven,
       customerName: input.customerName.trim() || null,
       createdAt: new Date().toISOString(),
+      updatedById: null,
+      updatedBy: null,
+      updatedAt: null,
       items: lines.map((line) => ({
+        productId: line.product.id,
         nameSnapshot: line.product.name,
         unitPrice: line.product.price,
         qty: line.qty,
@@ -274,6 +278,90 @@ export const store = {
     receipts.unshift(receipt)
     receiptOwners.set(receipt.id, cashierId)
     idempotency.set(key, receipt.id)
+    return receipt
+  },
+  updateReceipt(
+    id: number,
+    input: {
+      items?: { productId: number; qty: number }[]
+      discount?: string
+      paymentMethod?: 'cash' | 'card'
+      amountReceived?: string | null
+      customerName?: string | null
+    },
+    actorId: number,
+  ) {
+    const receipt = this.getReceipt(id)
+    const actor = users.find((user) => user.id === actorId)
+    if (!actor) throw Object.assign(new Error('Unauthorized'), { status: 401 })
+
+    let nextItems = receipt.items
+    if (input.items !== undefined) {
+      if (!input.items.length) {
+        throw Object.assign(new Error('اختر خدمة واحدة على الأقل'), { status: 400 })
+      }
+      const seenIds = new Set<number>()
+      const existingByProductId = new Map(
+        receipt.items
+          .filter((item): item is typeof item & { productId: number } => item.productId !== null)
+          .map((item) => [item.productId, item]),
+      )
+      nextItems = input.items.map((item) => {
+        if (item.qty !== 1) {
+          throw Object.assign(new Error('الكمية يجب أن تكون 1 لكل خدمة'), { status: 400 })
+        }
+        if (seenIds.has(item.productId)) {
+          throw Object.assign(new Error('لا يمكن تكرار نفس الخدمة في نفس الفاتورة'), { status: 400 })
+        }
+        seenIds.add(item.productId)
+        const preserved = existingByProductId.get(item.productId)
+        if (preserved) return preserved
+        const product = products.find((row) => row.id === item.productId && !row.deletedAt)
+        if (!product) {
+          throw Object.assign(new Error('إحدى الخدمات المختارة لم تعد متاحة'), { status: 400 })
+        }
+        return {
+          productId: product.id,
+          nameSnapshot: product.name,
+          unitPrice: product.price,
+          qty: 1,
+          lineTotal: new Decimal(product.price).toFixed(2),
+        }
+      })
+    }
+
+    const nextDiscount = input.discount !== undefined ? input.discount.trim() || '0.00' : receipt.discount
+    const nextPaymentMethod = input.paymentMethod ?? (receipt.paymentMethod === 'card' ? 'card' : 'cash')
+    const totals = calculateTotals(
+      nextItems.map((item) => ({ unitPrice: item.unitPrice, qty: item.qty })),
+      nextDiscount,
+    )
+    const card = nextPaymentMethod === 'card'
+    const rawReceived =
+      card
+        ? totals.total
+        : input.amountReceived !== undefined
+          ? (input.amountReceived ?? '')
+          : receipt.amountReceived
+    let changeGiven: string
+    try {
+      changeGiven = calculateChange(totals.total, rawReceived)
+    } catch (error) {
+      throw Object.assign(new Error(error instanceof Error ? error.message : 'Check the amount received'), { status: 400 })
+    }
+
+    receipt.items = nextItems
+    receipt.subtotal = totals.subtotal
+    receipt.discount = totals.discount
+    receipt.total = totals.total
+    receipt.paymentMethod = nextPaymentMethod
+    receipt.amountReceived = normalizeEgp(rawReceived)
+    receipt.changeGiven = changeGiven
+    receipt.customerName =
+      input.customerName !== undefined ? input.customerName?.trim() || null : receipt.customerName
+    receipt.updatedById = actor.id
+    receipt.updatedBy = toPublic(actor)
+    receipt.updatedAt = new Date().toISOString()
     return receipt
   },
   listReceipts(page: number, limit: number, search: string, from: string, to: string) {

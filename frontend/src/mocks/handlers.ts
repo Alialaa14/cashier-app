@@ -172,6 +172,19 @@ export const handlers = [
     return run(() => store.getReceipt(Number(params.id)))
   }),
 
+  http.patch('/receipts/:id', async ({ request, params }) => {
+    const user = requireUser(request)
+    if (user instanceof Response) return user
+    const body = (await request.json()) as {
+      items?: { productId: number; qty: number }[]
+      discount?: string
+      paymentMethod?: 'cash' | 'card'
+      amountReceived?: string | null
+      customerName?: string | null
+    }
+    return run(() => store.updateReceipt(Number(params.id), body, user.id))
+  }),
+
   http.post('/receipts/:id/print', ({ request, params }) => {
     const user = requireUser(request)
     if (user instanceof Response) return user

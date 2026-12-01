@@ -20,6 +20,7 @@ import {
   CreateReceiptDto,
   ListReceiptsQueryDto,
   UpdateCartDto,
+  UpdateReceiptDto,
 } from './dto/receipt.dto.js';
 import {
   ReceiptsService,
@@ -93,6 +94,15 @@ export class ReceiptsController {
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number): Promise<ReceiptResponse> {
     return this.receiptsService.findOne(id);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() currentUser: PublicUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateReceiptDto,
+  ): Promise<ReceiptResponse> {
+    return this.receiptsService.update(id, dto, currentUser.id);
   }
 
   @Post(':id/print')

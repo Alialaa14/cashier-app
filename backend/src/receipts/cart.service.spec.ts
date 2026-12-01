@@ -127,4 +127,57 @@ describe('CartService', () => {
     const afterCheckout = await service.getCart(2);
     expect(afterCheckout.items).toHaveLength(0);
   });
+
+  it('updates cart products via updateCart and validates product availability', async () => {
+    const now = new Date();
+    const p1 = {
+      id: 1,
+      name: 'Haircut',
+      description: null,
+      price: new Prisma.Decimal('80.00'),
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const p2 = {
+      id: 2,
+      name: 'Beard Trim',
+      description: null,
+      price: new Prisma.Decimal('40.00'),
+      deletedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    prisma.product.findMany.mockResolvedValueOnce([p1, p2]);
+    const updated = await service.updateCart(3, {
+      items: [
+        { productId: 1, qty: 1 },
+        { productId: 2, qty: 1 },
+      ],
+      discount: '10.00',
+      paymentMethod: 'cash',
+      amountReceived: '150.00',
+    });
+
+    expect(updated.items.map((i) => i.productId)).toEqual([1, 2]);
+    expect(updated.subtotal).toBe('120.00');
+    expect(updated.total).toBe('110.00');
+    expect(updated.changeGiven).toBe('40.00');
+
+    prisma.product.findMany.mockResolvedValueOnce([p1]);
+    await expect(
+      service.updateCart(3, {
+        items: [
+          { productId: 1, qty: 1 },
+          { productId: 99, qty: 1 },
+        ],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    const emptied = await service.updateCart(3, { items: [] });
+    expect(emptied.items).toHaveLength(0);
+    expect(emptied.discount).toBe('0.00');
+    expect(emptied.amountReceived).toBeNull();
+  });
 });

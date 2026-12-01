@@ -1,6 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { createReceipt, logReceiptPrint, productsQueryOptions } from '../../api/resources.ts'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  createReceipt,
+  logReceiptPrint,
+  productsQueryOptions,
+  updateReceipt,
+} from '../../api/resources.ts'
 import { Money } from '../../components/Money.tsx'
 import { Pagination } from '../../components/Pagination.tsx'
 import { Receipt } from '../../components/Receipt.tsx'
@@ -11,7 +17,13 @@ import { calculateChange, formatEgp, normalizeEgp, sanitizeMoneyInput } from '..
 import { printReceipt } from '../../lib/print.ts'
 import type { Product, Receipt as ReceiptType } from '../../types/domain.ts'
 
-export function CashierPage() {
+type CashierPageProps = {
+  editingReceipt?: ReceiptType
+}
+
+export function CashierPage({ editingReceipt }: CashierPageProps = {}) {
+  const isEditing = Boolean(editingReceipt)
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const searchRef = useRef<HTMLInputElement | null>(null)
   const customerId = useId()
@@ -22,13 +34,35 @@ export function CashierPage() {
   const [page, setPage] = useState(1)
   const debouncedSearch = useDebounce(searchInput, 300)
 
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash')
-  const [amountReceived, setAmountReceived] = useState('')
-  const [customerName, setCustomerName] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>(() =>
+    editingReceipt?.paymentMethod === 'card' ? 'card' : 'cash',
+  )
+  const [amountReceived, setAmountReceived] = useState(() =>
+    editingReceipt && editingReceipt.paymentMethod === 'cash' ? editingReceipt.amountReceived : '',
+  )
+  const [customerName, setCustomerName] = useState(() => editingReceipt?.customerName ?? '')
   const [completedReceipt, setCompletedReceipt] = useState<ReceiptType | null>(null)
   const pendingAutoPrintIdRef = useRef<number | null>(null)
   const [isPrinting, setIsPrinting] = useState(false)
   const [printError, setPrintError] = useState<string | null>(null)
+
+  const initialCart = useMemo(
+    () =>
+      editingReceipt
+        ? {
+            items: editingReceipt.items
+              .filter((item): item is typeof item & { productId: number } => item.productId !== null)
+              .map((item) => ({
+                productId: item.productId,
+                name: item.nameSnapshot,
+                unitPrice: item.unitPrice,
+                qty: 1 as const,
+              })),
+            discount: editingReceipt.discount,
+          }
+        : undefined,
+    [editingReceipt],
+  )
 
   const {
     items,
@@ -40,7 +74,7 @@ export function CashierPage() {
     removeItem,
     setDiscount,
     clear,
-  } = useCart()
+  } = useCart(initialCart)
 
   const productsQuery = useQuery({
     ...productsQueryOptions({ page, limit: 20, search: debouncedSearch }),
@@ -120,6 +154,16 @@ export function CashierPage() {
       const normalizedReceived =
         paymentMethod === 'card' ? totals.total : normalizeEgp(amountReceived)
 
+      if (editingReceipt) {
+        return updateReceipt(editingReceipt.id, {
+          items: items.map((item) => ({ productId: item.productId, qty: 1 })),
+          discount: normalizedDiscount,
+          paymentMethod,
+          amountReceived: paymentMethod === 'card' ? null : normalizedReceived,
+          customerName: customerName.trim(),
+        })
+      }
+
       return createReceipt({
         items: items.map((item) => ({ productId: item.productId, qty: 1 })),
         discount: normalizedDiscount,
@@ -130,6 +174,14 @@ export function CashierPage() {
       })
     },
     onSuccess: (receipt) => {
+      if (editingReceipt) {
+        queryClient.setQueryData(['receipt', receipt.id], receipt)
+        void queryClient.invalidateQueries({ queryKey: ['receipts'] })
+        void queryClient.invalidateQueries({ queryKey: ['report-income'] })
+        void queryClient.invalidateQueries({ queryKey: ['report-today'] })
+        void navigate(`/receipts/${receipt.id}`, { state: { updated: true } })
+        return
+      }
       pendingAutoPrintIdRef.current = receipt.id
       setCompletedReceipt(receipt)
       clear()
@@ -164,12 +216,23 @@ export function CashierPage() {
       <div className="no-print flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold" style={{ color: 'var(--ink)' }}>
-            نقطة البيع (الكاشير)
+            {editingReceipt ? `تعديل الفاتورة #${editingReceipt.receiptNo}` : 'نقطة البيع (الكاشير)'}
           </h1>
           <p className="text-sm" style={{ color: 'var(--muted)' }}>
-            اختر الخدمات المطلوبة للعميل (خدمة واحدة لكل نوع)، ثم أتمم الدفع والطباعة.
+            {editingReceipt
+              ? 'حدّث الخدمات في السلة أو الخصم أو بيانات الدفع ثم احفظ التعديلات.'
+              : 'اختر الخدمات المطلوبة للعميل (خدمة واحدة لكل نوع)، ثم أتمم الدفع والطباعة.'}
           </p>
         </div>
+        {editingReceipt ? (
+          <Link
+            to={`/receipts/${editingReceipt.id}`}
+            className="nc-control inline-flex items-center border px-4 text-sm font-semibold"
+            style={{ borderColor: 'var(--line)', backgroundColor: 'var(--surface)', color: 'var(--text)' }}
+          >
+            رجوع للفاتورة
+          </Link>
+        ) : null}
       </div>
 
       <div className="print-grid grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -554,7 +617,13 @@ export function CashierPage() {
                 className="nc-control min-h-[52px] w-full px-4 text-base font-bold text-white transition-opacity disabled:cursor-not-allowed disabled:opacity-45"
                 style={{ backgroundColor: 'var(--accent)' }}
               >
-                {payMutation.isPending ? 'جاري التنفيذ…' : 'دفع وطباعة'}
+                {payMutation.isPending
+                  ? isEditing
+                    ? 'جاري الحفظ…'
+                    : 'جاري التنفيذ…'
+                  : isEditing
+                    ? 'حفظ التعديلات'
+                    : 'دفع وطباعة'}
               </button>
             </div>
           )}

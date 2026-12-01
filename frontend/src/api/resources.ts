@@ -141,6 +141,7 @@ export function removeCartItem(productId: number) {
 }
 
 export function updateCart(input: {
+  items?: { productId: number; qty: number }[]
   discount?: string
   paymentMethod?: 'cash' | 'card'
   amountReceived?: string | null
@@ -198,6 +199,21 @@ export function getReceipts(query: ReceiptQuery) {
 
 export function getReceipt(id: number) {
   return api<Receipt>(`/receipts/${id}`)
+}
+
+export type UpdateReceiptInput = {
+  items?: { productId: number; qty: number }[]
+  discount?: string
+  paymentMethod?: 'cash' | 'card'
+  amountReceived?: string | null
+  customerName?: string | null
+}
+
+export function updateReceipt(id: number, input: UpdateReceiptInput) {
+  return api<Receipt>(`/receipts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
 }
 
 export function logReceiptPrint(id: number) {

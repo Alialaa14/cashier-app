@@ -21,9 +21,12 @@ const SAMPLE_RECEIPT: ReceiptData = {
   changeGiven: '50.00',
   customerName: 'كريم محمود',
   createdAt: '2026-12-01T10:30:00.000Z',
+  updatedById: null,
+  updatedBy: null,
+  updatedAt: null,
   items: [
-    { nameSnapshot: 'قص شعر كلاسيك', unitPrice: '100.00', qty: 1, lineTotal: '100.00' },
-    { nameSnapshot: 'تحديد دقن', unitPrice: '60.00', qty: 1, lineTotal: '60.00' },
+    { productId: 1, nameSnapshot: 'قص شعر كلاسيك', unitPrice: '100.00', qty: 1, lineTotal: '100.00' },
+    { productId: 2, nameSnapshot: 'تحديد دقن', unitPrice: '60.00', qty: 1, lineTotal: '60.00' },
   ],
   prints: [],
 }

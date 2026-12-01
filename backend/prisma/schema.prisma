@@ -13,17 +13,18 @@ enum Role {
 }
 
 model User {
-  id            Int            @id @default(autoincrement())
-  username      String         @unique
-  passwordHash  String
-  fullName      String
-  role          Role           @default(EMPLOYEE)
-  isActive      Boolean        @default(true)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  receipts      Receipt[]
-  receiptPrints ReceiptPrint[]
-  expenses      Expense[]
+  id              Int            @id @default(autoincrement())
+  username        String         @unique
+  passwordHash    String
+  fullName        String
+  role            Role           @default(EMPLOYEE)
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  receipts        Receipt[]      @relation("ReceiptCreatedBy")
+  updatedReceipts Receipt[]      @relation("ReceiptUpdatedBy")
+  receiptPrints   ReceiptPrint[]
+  expenses        Expense[]
 }
 
 model Product {
@@ -52,14 +53,18 @@ model Receipt {
   customerName     String?
   settingsSnapshot String
   createdById      Int
-  createdBy        User           @relation(fields: [createdById], references: [id])
+  createdBy        User           @relation("ReceiptCreatedBy", fields: [createdById], references: [id])
   createdAt        DateTime       @default(now())
+  updatedById      Int?
+  updatedBy        User?          @relation("ReceiptUpdatedBy", fields: [updatedById], references: [id])
+  updatedAt        DateTime?
   voidedAt         DateTime?
   items            ReceiptItem[]
   prints           ReceiptPrint[]
 
   @@index([createdAt])
   @@index([createdById])
+  @@index([updatedById])
 }
 
 model ReceiptItem {
@@ -101,7 +106,7 @@ model Setting {
 model Expense {
   id          Int      @id @default(autoincrement())
   title       String
-  amount      String
+  amount      Decimal
   note        String?
   spentAt     DateTime
   createdById Int

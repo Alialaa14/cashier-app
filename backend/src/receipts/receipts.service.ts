@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import type { PublicUser } from '../auth/auth.types.js';
 import { getCairoDateRange } from '../common/dates.js';
 import {
   calculateChange,
@@ -22,12 +23,18 @@ import {
   ReceiptSettingsService,
   type ReceiptSettings,
 } from '../receipt-settings/receipt-settings.service.js';
-import type { CreateReceiptDto, ListReceiptsQueryDto } from './dto/receipt.dto.js';
+import type {
+  CreateReceiptDto,
+  CreateReceiptItemDto,
+  ListReceiptsQueryDto,
+  UpdateReceiptDto,
+} from './dto/receipt.dto.js';
 
 export const RECEIPT_COUNTER_KEY = 'receiptNo';
 const INITIAL_RECEIPT_NUMBER = 1001;
 
 export interface ReceiptItemResponse {
+  productId: number | null;
   nameSnapshot: string;
   unitPrice: string;
   qty: number;
@@ -50,6 +57,9 @@ export interface ReceiptResponse {
   changeGiven: string;
   customerName: string | null;
   createdAt: string;
+  updatedById: number | null;
+  updatedBy: PublicUser | null;
+  updatedAt: string | null;
   items: ReceiptItemResponse[];
   settings: ReceiptSettings;
   prints: ReceiptPrintResponse[];
@@ -60,9 +70,18 @@ export interface PaginatedReceipts {
   meta: PageMeta;
 }
 
+const RECEIPT_USER_SELECT = {
+  id: true,
+  username: true,
+  fullName: true,
+  role: true,
+  isActive: true,
+} satisfies Prisma.UserSelect;
+
 const RECEIPT_INCLUDE = {
   items: { orderBy: { id: 'asc' as const } },
   prints: { orderBy: [{ printedAt: 'asc' as const }, { id: 'asc' as const }] },
+  updatedBy: { select: RECEIPT_USER_SELECT },
 } satisfies Prisma.ReceiptInclude;
 
 type ReceiptWithRelations = Prisma.ReceiptGetPayload<{
@@ -94,7 +113,11 @@ export function toReceiptResponse(receipt: ReceiptWithRelations): ReceiptRespons
     changeGiven: decimalToEgp(receipt.changeGiven),
     customerName: receipt.customerName,
     createdAt: receipt.createdAt.toISOString(),
+    updatedById: receipt.updatedById ?? null,
+    updatedBy: receipt.updatedBy ?? null,
+    updatedAt: receipt.updatedAt ? receipt.updatedAt.toISOString() : null,
     items: receipt.items.map((item) => ({
+      productId: item.productId ?? null,
       nameSnapshot: item.nameSnapshot,
       unitPrice: decimalToEgp(item.unitPrice),
       qty: item.qty,
@@ -141,20 +164,7 @@ export class ReceiptsService {
       return toReceiptResponse(existing);
     }
 
-    if (!dto.items || dto.items.length === 0) {
-      throw new BadRequestException('اختر خدمة واحدة على الأقل');
-    }
-
-    const seenProductIds = new Set<number>();
-    for (const item of dto.items) {
-      if (item.qty !== 1) {
-        throw new BadRequestException('الكمية يجب أن تكون 1 لكل خدمة');
-      }
-      if (seenProductIds.has(item.productId)) {
-        throw new BadRequestException('لا يمكن تكرار نفس الخدمة في نفس الفاتورة');
-      }
-      seenProductIds.add(item.productId);
-    }
+    this.validateItemInputs(dto.items);
 
     const productIds = dto.items.map((item) => item.productId);
 
@@ -190,33 +200,13 @@ export class ReceiptsService {
           };
         });
 
-        let totals: { subtotal: string; discount: string; total: string };
-        let normalizedReceived: string;
-        let changeGiven: string;
-
-        try {
-          totals = calculateTotals(
-            lines.map((line) => ({ unitPrice: line.unitPrice, qty: line.qty })),
+        const { totals, normalizedReceived, changeGiven } =
+          this.computeReceiptPayment(
+            lines,
             dto.discount?.trim() || '0.00',
+            dto.paymentMethod,
+            dto.amountReceived,
           );
-
-          if (dto.paymentMethod === 'card') {
-            normalizedReceived = totals.total;
-            changeGiven = '0.00';
-          } else {
-            if (!dto.amountReceived || !dto.amountReceived.trim()) {
-              throw new Error('Check the amount received');
-            }
-            normalizedReceived = normalizeEgp(dto.amountReceived);
-            changeGiven = calculateChange(totals.total, normalizedReceived);
-          }
-        } catch (error) {
-          throw new BadRequestException(
-            error instanceof Error
-              ? error.message
-              : 'Check receipt totals and payment amount',
-          );
-        }
 
         const counter = await tx.counter.upsert({
           where: { key: RECEIPT_COUNTER_KEY },
@@ -342,6 +332,203 @@ export class ReceiptsService {
       throw new NotFoundException('Receipt not found');
     }
     return toReceiptResponse(receipt);
+  }
+
+  async update(
+    id: number,
+    dto: UpdateReceiptDto,
+    actorId: number,
+  ): Promise<ReceiptResponse> {
+    if (dto.items !== undefined) {
+      this.validateItemInputs(dto.items);
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.receipt.findUnique({
+        where: { id },
+        include: RECEIPT_INCLUDE,
+      });
+      if (!existing || existing.voidedAt !== null) {
+        throw new NotFoundException('Receipt not found');
+      }
+
+      const lines =
+        dto.items !== undefined
+          ? await this.resolveUpdatedLines(tx, dto.items, existing.items)
+          : existing.items.map((item) => ({
+              productId: item.productId,
+              nameSnapshot: item.nameSnapshot,
+              unitPrice: decimalToEgp(item.unitPrice),
+              qty: item.qty,
+              lineTotal: decimalToEgp(item.lineTotal),
+            }));
+
+      const nextDiscount =
+        dto.discount !== undefined
+          ? dto.discount.trim() || '0.00'
+          : decimalToEgp(existing.discount);
+      const nextPaymentMethod =
+        dto.paymentMethod ??
+        (existing.paymentMethod === 'card' ? 'card' : 'cash');
+      const rawAmountReceived =
+        dto.amountReceived !== undefined
+          ? dto.amountReceived
+          : nextPaymentMethod === 'cash'
+            ? decimalToEgp(existing.amountReceived)
+            : undefined;
+      const nextCustomerName =
+        dto.customerName !== undefined
+          ? dto.customerName?.trim() || null
+          : existing.customerName;
+
+      const { totals, normalizedReceived, changeGiven } =
+        this.computeReceiptPayment(
+          lines,
+          nextDiscount,
+          nextPaymentMethod,
+          rawAmountReceived,
+        );
+
+      return tx.receipt.update({
+        where: { id },
+        data: {
+          subtotal: new Prisma.Decimal(totals.subtotal),
+          discount: new Prisma.Decimal(totals.discount),
+          total: new Prisma.Decimal(totals.total),
+          paymentMethod: nextPaymentMethod,
+          amountReceived: new Prisma.Decimal(normalizedReceived),
+          changeGiven: new Prisma.Decimal(changeGiven),
+          customerName: nextCustomerName,
+          updatedById: actorId,
+          updatedAt: new Date(),
+          ...(dto.items !== undefined
+            ? {
+                items: {
+                  deleteMany: {},
+                  create: lines.map((line) => ({
+                    productId: line.productId,
+                    nameSnapshot: line.nameSnapshot,
+                    unitPrice: new Prisma.Decimal(line.unitPrice),
+                    qty: line.qty,
+                    lineTotal: new Prisma.Decimal(line.lineTotal),
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: RECEIPT_INCLUDE,
+      });
+    });
+
+    return toReceiptResponse(updated);
+  }
+
+  private validateItemInputs(items: CreateReceiptItemDto[]): void {
+    if (!items || items.length === 0) {
+      throw new BadRequestException('اختر خدمة واحدة على الأقل');
+    }
+
+    const seenProductIds = new Set<number>();
+    for (const item of items) {
+      if (item.qty !== 1) {
+        throw new BadRequestException('الكمية يجب أن تكون 1 لكل خدمة');
+      }
+      if (seenProductIds.has(item.productId)) {
+        throw new BadRequestException('لا يمكن تكرار نفس الخدمة في نفس الفاتورة');
+      }
+      seenProductIds.add(item.productId);
+    }
+  }
+
+  private async resolveUpdatedLines(
+    tx: Prisma.TransactionClient,
+    items: CreateReceiptItemDto[],
+    existingItems: ReceiptWithRelations['items'],
+  ) {
+    const existingByProductId = new Map<
+      number,
+      ReceiptWithRelations['items'][number]
+    >();
+    for (const item of existingItems) {
+      if (item.productId !== null) {
+        existingByProductId.set(item.productId, item);
+      }
+    }
+
+    const newProductIds = items
+      .map((item) => item.productId)
+      .filter((productId) => !existingByProductId.has(productId));
+
+    const dbProducts =
+      newProductIds.length > 0
+        ? await tx.product.findMany({
+            where: { id: { in: newProductIds }, deletedAt: null },
+          })
+        : [];
+    const productById = new Map(
+      dbProducts.map((product) => [product.id, product]),
+    );
+
+    return items.map((item) => {
+      const preserved = existingByProductId.get(item.productId);
+      if (preserved) {
+        return {
+          productId: preserved.productId,
+          nameSnapshot: preserved.nameSnapshot,
+          unitPrice: decimalToEgp(preserved.unitPrice),
+          qty: 1,
+          lineTotal: decimalToEgp(preserved.lineTotal),
+        };
+      }
+
+      const product = productById.get(item.productId);
+      if (!product) {
+        throw new BadRequestException('إحدى الخدمات المختارة لم تعد متاحة');
+      }
+      const unitPrice = decimalToEgp(product.price);
+      return {
+        productId: product.id,
+        nameSnapshot: product.name,
+        unitPrice,
+        qty: 1,
+        lineTotal: lineTotal(unitPrice, 1),
+      };
+    });
+  }
+
+  private computeReceiptPayment(
+    lines: { unitPrice: string; qty: number }[],
+    discount: string,
+    paymentMethod: 'cash' | 'card',
+    amountReceived?: string | null,
+  ) {
+    try {
+      const totals = calculateTotals(
+        lines.map((line) => ({ unitPrice: line.unitPrice, qty: line.qty })),
+        discount,
+      );
+
+      if (paymentMethod === 'card') {
+        return {
+          totals,
+          normalizedReceived: totals.total,
+          changeGiven: '0.00',
+        };
+      }
+
+      if (!amountReceived || !amountReceived.trim()) {
+        throw new Error('Check the amount received');
+      }
+      const normalizedReceived = normalizeEgp(amountReceived);
+      const changeGiven = calculateChange(totals.total, normalizedReceived);
+      return { totals, normalizedReceived, changeGiven };
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error
+          ? error.message
+          : 'Check receipt totals and payment amount',
+      );
+    }
   }
 
   async print(id: number, printedById: number): Promise<ReceiptResponse> {
