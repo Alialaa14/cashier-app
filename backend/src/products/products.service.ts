@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type Product } from '@prisma/client';
 import { decimalToEgp, normalizeEgp } from '../common/money.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { containsText, PrismaService } from '../prisma/index.js';
 import type {
   CreateProductDto,
   ListProductsQueryDto,
@@ -52,8 +52,8 @@ export class ProductsService {
       ...(needle
         ? {
             OR: [
-              { name: { contains: needle } },
-              { description: { contains: needle } },
+              { name: containsText(needle, this.prisma.provider) },
+              { description: containsText(needle, this.prisma.provider) },
             ],
           }
         : {}),

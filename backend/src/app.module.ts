@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { resolve } from 'node:path';
 import { AuthModule } from './auth/index.js';
 import { ExpensesModule } from './expenses/index.js';
 import { HealthController } from './health/health.controller.js';
@@ -14,7 +15,10 @@ import { UsersModule } from './users/index.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath: [
+        resolve(process.cwd(), 'backend', '.env'),
+        resolve(process.cwd(), '.env'),
+      ],
     }),
     PrismaModule,
     AuthModule,

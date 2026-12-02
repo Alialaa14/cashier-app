@@ -1,7 +1,60 @@
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { PrismaClient, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
-const prisma = new PrismaClient();
+const require = createRequire(import.meta.url);
+
+function isPostgresUrl(url: string): boolean {
+  return /^postgres(ql)?:\/\//i.test(url.trim());
+}
+
+function resolveSeedClient(): PrismaClient {
+  const dbProvider = process.env.DB_PROVIDER?.trim().toLowerCase();
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  const sqlitePath = process.env.SQLITE_PATH?.trim();
+
+  const usePostgres =
+    dbProvider === 'postgresql' ||
+    dbProvider === 'postgres' ||
+    dbProvider === 'neon' ||
+    (!dbProvider && Boolean(databaseUrl && isPostgresUrl(databaseUrl)));
+
+  if (usePostgres) {
+    return new PrismaClient();
+  }
+
+  let sqliteUrl: string;
+  if (sqlitePath) {
+    if (sqlitePath === ':memory:') {
+      sqliteUrl = 'file::memory:?connection_limit=1';
+    } else {
+      const resolved = path.isAbsolute(sqlitePath)
+        ? sqlitePath
+        : path.resolve(process.cwd(), sqlitePath);
+      mkdirSync(path.dirname(resolved), { recursive: true });
+      sqliteUrl = `file:${resolved.replace(/\\/g, '/')}?connection_limit=1`;
+    }
+  } else if (databaseUrl?.startsWith('file:')) {
+    sqliteUrl = databaseUrl;
+  } else {
+    const resolved = path.resolve(process.cwd(), './data/cashier.db');
+    mkdirSync(path.dirname(resolved), { recursive: true });
+    sqliteUrl = `file:${resolved.replace(/\\/g, '/')}?connection_limit=1`;
+  }
+
+  const { PrismaClient: SqlitePrismaClient } = require('.prisma/sqlite-client') as {
+    PrismaClient: new (options?: {
+      datasources?: { db?: { url?: string } };
+    }) => PrismaClient;
+  };
+  return new SqlitePrismaClient({
+    datasources: { db: { url: sqliteUrl } },
+  });
+}
+
+const prisma = resolveSeedClient();
 
 async function main(): Promise<void> {
   const existingUsers = await prisma.user.count();

@@ -16,7 +16,7 @@ import {
   lineTotal,
   normalizeEgp,
 } from '../common/money.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { containsText, PrismaService } from '../prisma/index.js';
 import type { PageMeta } from '../products/products.service.js';
 import {
   defaultReceiptSettings,
@@ -289,8 +289,14 @@ export class ReceiptsService {
 
     if (needle) {
       const orConditions: Prisma.ReceiptWhereInput[] = [
-        { customerName: { contains: needle } },
-        { items: { some: { nameSnapshot: { contains: needle } } } },
+        { customerName: containsText(needle, this.prisma.provider) },
+        {
+          items: {
+            some: {
+              nameSnapshot: containsText(needle, this.prisma.provider),
+            },
+          },
+        },
       ];
       if (/^\d+$/.test(needle)) {
         const numericNo = Number(needle);

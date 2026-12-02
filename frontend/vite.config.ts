@@ -22,6 +22,7 @@ const BACKEND_URL = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:3000'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    allowedHosts:true , 
     proxy: {
       '/auth': apiProxy(BACKEND_URL),
       '/users': apiProxy(BACKEND_URL),

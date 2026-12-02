@@ -4,7 +4,7 @@ import { Prisma, type Expense } from '@prisma/client';
 import type { PublicUser } from '../auth/auth.types.js';
 import { getCairoDateRange } from '../common/dates.js';
 import { decimalToEgp, normalizeEgp } from '../common/money.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { containsText, PrismaService } from '../prisma/index.js';
 import type {
   CreateExpenseDto,
   ListExpensesQueryDto,
@@ -76,8 +76,8 @@ export class ExpensesService {
 
     if (needle) {
       where.OR = [
-        { title: { contains: needle } },
-        { note: { contains: needle } },
+        { title: containsText(needle, this.prisma.provider) },
+        { note: containsText(needle, this.prisma.provider) },
       ];
     }
 

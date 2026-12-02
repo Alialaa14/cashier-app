@@ -19,6 +19,7 @@ describe('App, Auth, Users, Products & Expenses (e2e)', () => {
     const dbPath = path.join(tempDir, 'test.db');
     const dbUrl = `file:${dbPath.replace(/\\/g, '/')}?connection_limit=1`;
 
+    process.env.DB_PROVIDER = 'sqlite';
     process.env.SQLITE_PATH = dbPath;
     process.env.DATABASE_URL = dbUrl;
     process.env.JWT_SECRET = 'e2e-test-jwt-secret-key-32-chars-plus';
@@ -26,11 +27,15 @@ describe('App, Auth, Users, Products & Expenses (e2e)', () => {
     process.env.INITIAL_ADMIN_PASSWORD = 'secret123';
     process.env.INITIAL_ADMIN_NAME = 'Shop Admin';
 
-    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-      cwd: path.resolve(import.meta.dirname, '..'),
-      env: { ...process.env, DATABASE_URL: dbUrl },
-      shell: true,
-    });
+    execFileSync(
+      'npx',
+      ['prisma', 'migrate', 'deploy', '--schema', 'prisma/sqlite/schema.prisma'],
+      {
+        cwd: path.resolve(import.meta.dirname, '..'),
+        env: { ...process.env, DATABASE_URL: dbUrl },
+        shell: true,
+      },
+    );
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],

@@ -1,0 +1,120 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../node_modules/.prisma/sqlite-client"
+}
+
+enum Role {
+  ADMIN
+  EMPLOYEE
+}
+
+model User {
+  id              Int            @id @default(autoincrement())
+  username        String         @unique
+  passwordHash    String
+  fullName        String
+  role            Role           @default(EMPLOYEE)
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  receipts        Receipt[]      @relation("ReceiptCreatedBy")
+  updatedReceipts Receipt[]      @relation("ReceiptUpdatedBy")
+  receiptPrints   ReceiptPrint[]
+  expenses        Expense[]
+}
+
+model Product {
+  id           Int           @id @default(autoincrement())
+  name         String
+  description  String?
+  price        Decimal
+  deletedAt    DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  receiptItems ReceiptItem[]
+
+  @@index([deletedAt, id])
+}
+
+model Receipt {
+  id               Int            @id @default(autoincrement())
+  receiptNo        Int            @unique
+  idempotencyKey   String         @unique
+  subtotal         Decimal
+  discount         Decimal        @default(0)
+  total            Decimal
+  paymentMethod    String
+  amountReceived   Decimal
+  changeGiven      Decimal
+  customerName     String?
+  settingsSnapshot String
+  createdById      Int
+  createdBy        User           @relation("ReceiptCreatedBy", fields: [createdById], references: [id])
+  createdAt        DateTime       @default(now())
+  updatedById      Int?
+  updatedBy        User?          @relation("ReceiptUpdatedBy", fields: [updatedById], references: [id])
+  updatedAt        DateTime?
+  voidedAt         DateTime?
+  items            ReceiptItem[]
+  prints           ReceiptPrint[]
+
+  @@index([createdAt])
+  @@index([createdById])
+  @@index([updatedById])
+}
+
+model ReceiptItem {
+  id           Int      @id @default(autoincrement())
+  receiptId    Int
+  receipt      Receipt  @relation(fields: [receiptId], references: [id])
+  productId    Int?
+  product      Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  nameSnapshot String
+  unitPrice    Decimal
+  qty          Int
+  lineTotal    Decimal
+
+  @@index([receiptId])
+}
+
+model ReceiptPrint {
+  id          Int      @id @default(autoincrement())
+  receiptId   Int
+  receipt     Receipt  @relation(fields: [receiptId], references: [id])
+  printedById Int
+  printedBy   User     @relation(fields: [printedById], references: [id])
+  printedAt   DateTime @default(now())
+  isReprint   Boolean
+
+  @@index([receiptId])
+}
+
+model Counter {
+  key   String @id
+  value Int
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model Expense {
+  id          Int      @id @default(autoincrement())
+  title       String
+  amount      Decimal
+  note        String?
+  spentAt     DateTime
+  createdById Int
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([spentAt])
+  @@index([createdById])
+}
