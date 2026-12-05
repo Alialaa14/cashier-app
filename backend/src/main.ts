@@ -26,7 +26,7 @@ async function bootstrap() {
   });
   app.enableShutdownHooks();
 
-  const host = configService.get<string>('HOST') ?? '127.0.0.1';
+  const host = configService.get<string>('HOST') ?? '0.0.0.0';
   const port = Number(configService.get<string>('PORT') ?? '3000');
 
   await app.listen(port, host);

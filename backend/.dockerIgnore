@@ -1,0 +1,6 @@
+.agents
+.claude
+dist
+node_modules
+prisma/migrations
+.env 
